@@ -747,6 +747,30 @@ jobs:
           grep -nE '^(REPO_OWNER|REPO_NAME|REPO_BRANCH|KSU_VERSION_API|KSU_VERSION_FULL|VERSION_TAG|GIT_BIN|CURL_BIN)' kernel/kbuild-config/version.mk
           echo "::endgroup::"
 
+          # Fix Linux 6.12 CONFIG_GENDWARFKSYMS=y vs SukiSU-Nova cflags.mk -g0
+          if [ -f kernel/kbuild-config/cflags.mk ] && grep -qE '(^|[[:space:]])-g0([[:space:]]|$)' kernel/kbuild-config/cflags.mk; then
+            python3 - kernel/kbuild-config/cflags.mk <<'PYEOF'
+import re, sys
+p = sys.argv[1]
+t = open(p, encoding="utf-8").read()
+if "CONFIG_GENDWARFKSYMS" not in t:
+    pat = re.compile(r'^([ 	]*CFLAGS_(?:core/)?init\.o[ 	]*\+=[ 	]*)(.*?)(?
+|$)', re.M)
+    def repl(m):
+        toks = m.group(2).split()
+        if "-g0" not in toks:
+            return m.group(0)
+        eol = m.group(3) or "
+"
+        rest = [x for x in toks if x != "-g0"]
+        out = f"ifneq ($(CONFIG_GENDWARFKSYMS),y){eol}{m.group(1)}-g0{eol}endif{eol}"
+        return out + (f"{m.group(1)}{' '.join(rest)}{m.group(3)}" if rest else "")
+    t2 = pat.sub(repl, t)
+    open(p, "w", encoding="utf-8").write(t2)
+    print("Patched kernel/kbuild-config/cflags.mk: guarded -g0 for CONFIG_GENDWARFKSYMS")
+PYEOF
+          fi
+
       - name: Apply Patches SukiSU Nova
         env:
           FILE: ${{ github.event.inputs.FILE }}
