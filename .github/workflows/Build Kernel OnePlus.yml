@@ -748,27 +748,8 @@ jobs:
           echo "::endgroup::"
 
           # Fix Linux 6.12 CONFIG_GENDWARFKSYMS=y vs SukiSU-Nova cflags.mk -g0
-          if [ -f kernel/kbuild-config/cflags.mk ] && grep -qE '(^|[[:space:]])-g0([[:space:]]|$)' kernel/kbuild-config/cflags.mk; then
-            python3 - kernel/kbuild-config/cflags.mk <<'PYEOF'
-import re, sys
-p = sys.argv[1]
-t = open(p, encoding="utf-8").read()
-if "CONFIG_GENDWARFKSYMS" not in t:
-    pat = re.compile(r'^([ 	]*CFLAGS_(?:core/)?init\.o[ 	]*\+=[ 	]*)(.*?)(?
-|$)', re.M)
-    def repl(m):
-        toks = m.group(2).split()
-        if "-g0" not in toks:
-            return m.group(0)
-        eol = m.group(3) or "
-"
-        rest = [x for x in toks if x != "-g0"]
-        out = f"ifneq ($(CONFIG_GENDWARFKSYMS),y){eol}{m.group(1)}-g0{eol}endif{eol}"
-        return out + (f"{m.group(1)}{' '.join(rest)}{m.group(3)}" if rest else "")
-    t2 = pat.sub(repl, t)
-    open(p, "w", encoding="utf-8").write(t2)
-    print("Patched kernel/kbuild-config/cflags.mk: guarded -g0 for CONFIG_GENDWARFKSYMS")
-PYEOF
+          if [ -f kernel/kbuild-config/cflags.mk ]; then
+            python3 -c 'import re; p="kernel/kbuild-config/cflags.mk"; t=open(p,encoding="utf-8").read(); pat=re.compile(r"^([ \t]*CFLAGS_(?:core/)?init\.o[ \t]*\+=[ \t]*)(.*?)(\r?\n|$)",re.M); repl=lambda m: m.group(0) if "-g0" not in m.group(2).split() else f"ifneq ($(CONFIG_GENDWARFKSYMS),y)\n{m.group(1)}-g0\nendif\n"+(f"{m.group(1)}"+" ".join(x for x in m.group(2).split() if x!="-g0")+(m.group(3) or "\n") if [x for x in m.group(2).split() if x!="-g0"] else ""); t2=t if "CONFIG_GENDWARFKSYMS" in t else pat.sub(repl,t); open(p,"w",encoding="utf-8").write(t2); print("cflags.mk checked/patched", t!=t2)'
           fi
 
       - name: Apply Patches SukiSU Nova
